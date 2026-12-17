@@ -11,6 +11,8 @@ final readonly class Manifest
     /**
      * @param  array<string, string>  $files  role => path relative to the build directory
      * @param  array<string, string>  $checksums  relative path => SHA-256
+     * @param  list<Region>  $regions
+     * @param  list<SmokeAddress>  $smokeAddresses
      */
     public function __construct(
         public string $directory,
@@ -19,6 +21,8 @@ final readonly class Manifest
         public DateTimeImmutable $createdAt,
         public array $files,
         public array $checksums,
+        public array $regions = [],
+        public array $smokeAddresses = [],
     ) {}
 
     public function path(string $role): string

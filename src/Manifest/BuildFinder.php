@@ -10,7 +10,10 @@ final readonly class BuildFinder
         private ManifestReader $manifestReader = new ManifestReader,
     ) {}
 
-    public function newest(string $buildsDirectory): ?Manifest
+    /**
+     * @param  list<string>  $excludedBuildIds
+     */
+    public function newest(string $buildsDirectory, array $excludedBuildIds = []): ?Manifest
     {
         if (! is_dir($buildsDirectory)) {
             return null;
@@ -19,6 +22,7 @@ final readonly class BuildFinder
         $buildIds = array_values(array_filter(
             scandir($buildsDirectory) ?: [],
             static fn (string $entry): bool => preg_match('/^\d{4}-\d{2}-\d{2}$/', $entry) === 1
+                && ! in_array($entry, $excludedBuildIds, true)
                 && is_dir($buildsDirectory.'/'.$entry),
         ));
         rsort($buildIds);

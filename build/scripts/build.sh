@@ -2,6 +2,8 @@
 #
 # Description: Runs a complete geo build: download, addresses, postcode areas, tiles, map, publish.
 #
+# Every run is recorded in builds/status.json (see status.sh): published, or failed with the step that failed.
+#
 # Requirements:
 #   - the geo-build image (osmium, Valhalla tools, pmtiles, curl, jq, flock)
 #
@@ -25,6 +27,7 @@ readonly STEPS=(download addresses postcode_areas tiles map publish)
 # shellcheck source=common.sh
 source "${SCRIPT_DIRECTORY}/common.sh"
 trap 'log_error "Failed in ${BASH_SOURCE[0]} at line ${LINENO}"' ERR
+trap 'record_attempt $?' EXIT
 
 export DELI_GEO_SOURCE_URL="${DELI_GEO_SOURCE_URL:-https://download.geofabrik.de/europe/germany-latest.osm.pbf}"
 export DELI_GEO_DATA_DIRECTORY="${DELI_GEO_DATA_DIRECTORY:-/data}"
@@ -34,6 +37,25 @@ export DELI_GEO_BUILD_JOBS="${DELI_GEO_BUILD_JOBS:-2}"
 export DELI_GEO_KEEP_BUILDS="${DELI_GEO_KEEP_BUILDS:-6}"
 export DELI_GEO_BASEMAP_URL="${DELI_GEO_BASEMAP_URL:-}"
 
+BUILD_STARTED_AT=""
+CURRENT_STEP=""
+RECORDING_ENABLED=false
+
+# Records the outcome of the build; a failure to write the status file is logged and keeps the exit status.
+record_attempt() {
+    local exit_status="$1"
+    if [[ "${RECORDING_ENABLED}" != true ]]; then
+        return 0
+    fi
+
+    local outcome="published"
+    if [[ "${exit_status}" -ne 0 ]]; then
+        outcome="failed"
+    fi
+    "${SCRIPT_DIRECTORY}/status.sh" record "${DELI_GEO_DATA_DIRECTORY}/builds" build "${DELI_GEO_BUILD_ID}" \
+        "${outcome}" "${BUILD_STARTED_AT}" "${CURRENT_STEP}" || log_error "Could not update status.json"
+}
+
 main() {
     if [[ "${1:-}" == "--help" ]]; then
         show_help "${BASH_SOURCE[0]}"
@@ -42,6 +64,7 @@ main() {
 
     require_command flock
     require_build_id "${DELI_GEO_BUILD_ID}"
+    BUILD_STARTED_AT="$(date --utc +%Y-%m-%dT%H:%M:%SZ)"
 
     mkdir -p "${DELI_GEO_DATA_DIRECTORY}"
     local lock_descriptor
@@ -60,13 +83,16 @@ main() {
     rm -rf "${work_directory}"
     mkdir -p "${work_directory}" "${DELI_GEO_DATA_DIRECTORY}/builds"
 
+    RECORDING_ENABLED=true
     local step
     for step in "${STEPS[@]}"; do
         local started_at="${SECONDS}"
+        CURRENT_STEP="${step}"
         log_info "Step ${step}"
         "${SCRIPT_DIRECTORY}/${step}.sh"
         log_info "Step ${step} took $((SECONDS - started_at)) s"
     done
+    CURRENT_STEP=""
 
     rm -rf "${work_directory}"
     log_info "Build ${DELI_GEO_BUILD_ID} is ready in ${DELI_GEO_DATA_DIRECTORY}/builds/${DELI_GEO_BUILD_ID}"

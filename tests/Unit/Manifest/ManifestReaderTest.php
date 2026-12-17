@@ -104,3 +104,58 @@ it('refuses a malformed checksums file', function (): void {
 
     (new ManifestReader)->read($directory);
 })->throws(InvalidManifest::class, 'SHA256SUMS has a malformed line');
+
+it('reads regions and smoke addresses', function (): void {
+    $directory = FixtureBuild::create($this->buildsDirectory, '2026-10-27', ['{}'], ['{}'], [
+        'regions' => [['name' => 'berlin', 'bbox' => [13.0883, 52.3382, 13.7611, 52.6755]]],
+        'smoke_addresses' => [['postal_code' => '10115', 'street_name' => 'Invalidenstraße', 'house_number' => '43']],
+    ]);
+
+    $manifest = (new ManifestReader)->read($directory);
+
+    expect($manifest->regions)->toHaveCount(1)
+        ->and($manifest->regions[0]->name)->toBe('berlin')
+        ->and($manifest->regions[0]->boundingBox)->toBe([13.0883, 52.3382, 13.7611, 52.6755])
+        ->and($manifest->smokeAddresses)->toHaveCount(1)
+        ->and($manifest->smokeAddresses[0]->postalCode)->toBe('10115')
+        ->and($manifest->smokeAddresses[0]->streetName)->toBe('Invalidenstraße')
+        ->and($manifest->smokeAddresses[0]->houseNumber)->toBe('43');
+});
+
+it('reads a manifest without the optional fields', function (): void {
+    $directory = FixtureBuild::create($this->buildsDirectory, '2026-10-27', ['{}'], ['{}']);
+    $path = $directory.'/manifest.json';
+    $data = json_decode((string) file_get_contents($path), true);
+    unset($data['regions'], $data['smoke_addresses']);
+    file_put_contents($path, json_encode($data));
+
+    $manifest = (new ManifestReader)->read($directory);
+
+    expect($manifest->regions)->toBe([])
+        ->and($manifest->smokeAddresses)->toBe([]);
+});
+
+it('rejects a malformed smoke address', function (array $smokeAddresses): void {
+    $directory = FixtureBuild::create($this->buildsDirectory, '2026-10-27', ['{}'], ['{}'], [
+        'smoke_addresses' => $smokeAddresses,
+    ]);
+
+    (new ManifestReader)->read($directory);
+})->with([
+    'not a list' => [['postal_code' => '10115']],
+    'missing key' => [[['postal_code' => '10115', 'street_name' => 'Invalidenstraße']]],
+    'non-string value' => [[['postal_code' => '10115', 'street_name' => 'Invalidenstraße', 'house_number' => 43]]],
+])->throws(InvalidManifest::class, 'smoke_addresses');
+
+it('rejects a bounding box without four numbers', function (mixed $regions): void {
+    $directory = FixtureBuild::create($this->buildsDirectory, '2026-10-27', ['{}'], ['{}'], [
+        'regions' => $regions,
+    ]);
+
+    (new ManifestReader)->read($directory);
+})->with([
+    'regions not a list' => ['berlin'],
+    'three numbers' => [[['name' => 'berlin', 'bbox' => [13.0, 52.3, 13.7]]]],
+    'non-numeric' => [[['name' => 'berlin', 'bbox' => [13.0, 52.3, 13.7, 'north']]]],
+    'missing name' => [[['bbox' => [13.0, 52.3, 13.7, 52.6]]]],
+])->throws(InvalidManifest::class, 'regions');

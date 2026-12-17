@@ -37,27 +37,52 @@ require_build_id() {
     fi
 }
 
-# Prints the bounding box min_lon,min_lat,max_lon,max_lat that covers all given regions.
-read_union_bbox() {
+# Prints the path of the region polygon, or fails when there is none.
+region_file() {
+    local regions_directory="$1"
+    local region_name="$2"
+    local region_path="${regions_directory}/${region_name}.geojson"
+    if [[ ! -f "${region_path}" ]]; then
+        log_error "Unknown region ${region_name}: ${region_path} is missing"
+        return 1
+    fi
+    printf '%s\n' "${region_path}"
+}
+
+# Prints the region polygon paths of a comma-separated region list, one per line.
+_region_files() {
     local regions_directory="$1"
     local regions="$2"
     local -a region_names
     IFS=',' read -ra region_names <<< "${regions}"
-    local -a bbox_files=()
     local region_name
     for region_name in "${region_names[@]}"; do
-        local bbox_file="${regions_directory}/${region_name}.bbox"
-        if [[ ! -f "${bbox_file}" ]]; then
-            log_error "Unknown region ${region_name}: ${bbox_file} is missing"
-            return 1
-        fi
-        bbox_files+=("${bbox_file}")
+        region_file "${regions_directory}" "${region_name}" || return 1
     done
-    awk -F',' '
-        NR == 1 || $1 < min_lon { min_lon = $1 }
-        NR == 1 || $2 < min_lat { min_lat = $2 }
-        NR == 1 || $3 > max_lon { max_lon = $3 }
-        NR == 1 || $4 > max_lat { max_lat = $4 }
-        END { printf "%s,%s,%s,%s\n", min_lon, min_lat, max_lon, max_lat }
-    ' "${bbox_files[@]}"
+}
+
+# Prints the bounding box min_lon,min_lat,max_lon,max_lat that covers all given regions.
+read_union_bbox() {
+    local regions_directory="$1"
+    local regions="$2"
+    local region_paths_text
+    region_paths_text="$(_region_files "${regions_directory}" "${regions}")" || return 1
+    local -a region_paths
+    mapfile -t region_paths <<< "${region_paths_text}"
+    jq --slurp --raw-output '
+        [.[].geometry.coordinates | .. | select(type == "array" and length == 2 and (.[0] | type) == "number")]
+        | [(map(.[0]) | min), (map(.[1]) | min), (map(.[0]) | max), (map(.[1]) | max)]
+        | map(tostring) | join(",")
+    ' "${region_paths[@]}"
+}
+
+# Prints a GeoJSON FeatureCollection of the given regions, in the given order.
+regions_feature_collection() {
+    local regions_directory="$1"
+    local regions="$2"
+    local region_paths_text
+    region_paths_text="$(_region_files "${regions_directory}" "${regions}")" || return 1
+    local -a region_paths
+    mapfile -t region_paths <<< "${region_paths_text}"
+    jq --slurp --compact-output '{type: "FeatureCollection", features: .}' "${region_paths[@]}"
 }
