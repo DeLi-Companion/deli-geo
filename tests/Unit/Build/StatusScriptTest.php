@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 /**
  * @param  list<string>  $arguments
+ * @param  array<string, string>|null  $environment
  * @return array{exitCode: int, stdout: string, stderr: string}
  */
-function runStatusScript(array $arguments): array
+function runStatusScript(array $arguments, ?array $environment = null): array
 {
     $process = proc_open(
         ['bash', 'build/scripts/status.sh', ...$arguments],
         [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes,
         dirname(__DIR__, 3),
+        $environment,
     );
     $stdout = stream_get_contents($pipes[1]);
     $stderr = stream_get_contents($pipes[2]);
@@ -123,4 +125,59 @@ it('refuses unknown commands and arguments', function (): void {
     expect(runStatusScript(['frobnicate', $directory])['exitCode'])->toBe(1)
         ->and(runStatusScript(['record', $directory, 'build', '2026-01-01', 'activated', '2026-01-01T02:00:00Z'])['exitCode'])->toBe(1)
         ->and(runStatusScript(['reject', $directory, 'not-a-date', 'x'])['exitCode'])->toBe(1);
+});
+
+it('answers not rejected without logging an error', function (): void {
+    $directory = makeStatusBuildsDirectory();
+    $result = runStatusScript(['is-rejected', $directory, '2026-01-01']);
+
+    expect($result['exitCode'])->toBe(1)
+        ->and($result['stderr'])->toBe('');
+});
+
+it('exits 2 when is-rejected cannot answer', function (): void {
+    $directory = makeStatusBuildsDirectory();
+
+    expect(runStatusScript(['is-rejected', $directory])['exitCode'])->toBe(2)
+        ->and(runStatusScript(['is-rejected', $directory, 'yesterday'])['exitCode'])->toBe(2);
+});
+
+it('exits 2 when jq fails with a status other than true or false', function (): void {
+    // Regression: any jq status except 0 and 1 collapsed into "not rejected" (1).
+    $directory = makeStatusBuildsDirectory();
+    $stubDirectory = makeStatusBuildsDirectory();
+    file_put_contents($stubDirectory.'/jq', "#!/bin/bash\nexit 5\n");
+    chmod($stubDirectory.'/jq', 0755);
+
+    $result = runStatusScript(['is-rejected', $directory, '2026-01-01'], ['PATH' => $stubDirectory.':'.getenv('PATH')]);
+
+    expect($result['exitCode'])->toBe(2)
+        ->and($result['stderr'])->toContain('status 5');
+});
+
+it('accepts a deferred activation and an upload step written by a host wrapper', function (): void {
+    $directory = makeStatusBuildsDirectory();
+
+    $deferred = runStatusScript(['record', $directory, 'activation', '2026-01-01', 'deferred', '2026-01-01T02:00:00Z']);
+    $upload = runStatusScript(['record', $directory, 'build', '2026-01-01', 'failed', '2026-01-01T02:00:00Z', 'upload']);
+    $invalid = runStatusScript(['record', $directory, 'build', '2026-01-01', 'failed', '2026-01-01T02:00:00Z', 'Bad Step!']);
+
+    expect($deferred['exitCode'])->toBe(0)
+        ->and($upload['exitCode'])->toBe(0)
+        ->and($invalid['exitCode'])->toBe(1)
+        ->and(readStatusFile($directory)['attempts'])->toHaveCount(2)
+        ->and(readStatusFile($directory)['attempts'][1]['failed_step'])->toBe('upload');
+});
+
+// Regression: rejection is keyed by build id, so a build id that is published again must not stay rejected.
+it('lifts the rejection when the build id is published again', function (): void {
+    $directory = makeStatusBuildsDirectory();
+    runStatusScript(['reject', $directory, '2026-01-01', 'bad']);
+    runStatusScript(['reject', $directory, '2026-01-02', 'bad']);
+
+    runStatusScript(['record', $directory, 'build', '2026-01-01', 'published', '2026-01-03T02:00:00Z']);
+    $status = readStatusFile($directory);
+
+    expect($status['rejected_build_ids'])->toBe(['2026-01-02'])
+        ->and(end($status['attempts']))->toMatchArray(['kind' => 'build', 'build_id' => '2026-01-01', 'outcome' => 'published']);
 });

@@ -53,7 +53,7 @@ main() {
     fi
 
     log_info "Checking ${DELI_GEO_SOURCE_URL}"
-    curl --fail --location --silent --show-error --remote-time "${time_condition[@]}" \
+    curl --fail --location --silent --show-error --retry 3 --retry-connrefused --retry-delay 10 --remote-time "${time_condition[@]}" \
         --output "${download}" "${DELI_GEO_SOURCE_URL}"
 
     if [[ ! -s "${download}" ]]; then
@@ -63,7 +63,7 @@ main() {
     fi
 
     local expected_md5
-    expected_md5="$(curl --fail --location --silent --show-error "${DELI_GEO_SOURCE_URL}.md5" | cut -d' ' -f1)"
+    expected_md5="$(curl --fail --location --silent --show-error --retry 3 --retry-connrefused --retry-delay 10 "${DELI_GEO_SOURCE_URL}.md5" | cut -d' ' -f1)"
     local actual_md5
     actual_md5="$(md5sum "${download}" | cut -d' ' -f1)"
     if [[ "${expected_md5}" != "${actual_md5}" ]]; then

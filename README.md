@@ -62,6 +62,8 @@ $loader->release($manifest->buildId);                              // forget a r
 $loader->loadedNextBuildId();                                      // build id of a loaded but not yet activated build, else null
 ```
 
+`reject`, `release`, `rejectedBuildIds()` and `loadedNextBuildId()` take the same advisory lock and throw `LoadInProgress` while a load, activation or rollback runs.
+
 A load refuses a build with checksum errors, an unsupported `format_version`, no usable address or postcode area, or fewer than half the live addresses, and it refuses to run while another load, activation or rollback holds the advisory lock. The live tables stay untouched in every case.
 
 ## Geo build
@@ -86,14 +88,22 @@ The `geo-build` image (`ghcr.io/deli-companion/geo-build:<commit sha>`) runs one
 
 The format of a build is described in [docs/format.md](docs/format.md).
 
-`build/scripts/activate_tiles.sh BUILDS_DIRECTORY BUILD_ID` points the tiles link `DELI_GEO_TILES_LINK` at a build, recreates the Valhalla container of the Compose file `DELI_GEO_COMPOSE_FILE` (both required) and runs the smoke test: `build/smoke/smoke.sh` (matrix, route and one VROOM optimization for each region of the comma-separated `DELI_GEO_SMOKE_REGIONS`, default `berlin`), or the script named by `DELI_GEO_SMOKE_SCRIPT`. When the activation fails it switches back to the previous build and smoke-tests that one too. A build whose smoke test fails, or whose Valhalla does not start, is rejected; activation refuses a rejected build until `build/scripts/status.sh release BUILDS_DIRECTORY BUILD_ID` lifts the rejection.
+`build/scripts/activate_tiles.sh BUILDS_DIRECTORY BUILD_ID` points the tiles link `DELI_GEO_TILES_LINK` at a build, recreates the Valhalla container of the Compose file `DELI_GEO_COMPOSE_FILE` (both required) and runs the smoke test: `build/smoke/smoke.sh` (matrix, route and one VROOM optimization for each region of the comma-separated `DELI_GEO_SMOKE_REGIONS`; unset, the regions of the `manifest.json` of the build under test, and of the previous build for the switch-back test), or the script named by `DELI_GEO_SMOKE_SCRIPT`. When the activation fails it switches back to the previous build and smoke-tests that one too. A build whose smoke test fails, or whose Valhalla does not start, is rejected; activation refuses a rejected build until `build/scripts/status.sh release BUILDS_DIRECTORY BUILD_ID` lifts the rejection. Activating the build that already serves only re-tests it: success is recorded as `activated`, failure as `unhealthy` (exit `3`) without a rejection. One activation runs at a time per builds directory (`flock` on `BUILDS_DIRECTORY/.activation.lock`).
 
-| Exit code | Meaning |
+A host copy of the activation needs `scripts/activate_tiles.sh`, `scripts/common.sh` and `scripts/status.sh`, `smoke/smoke.sh` and `regions/*.smoke.json` in the image's relative layout. The host scripts and the build container must run as the same user (the image runs as `1000:1000`), because both write to `BUILDS_DIRECTORY`.
+
+| Exit code of `activate_tiles.sh` | Meaning |
 | --- | --- |
 | `0` | Activated |
 | `1` | Activation failed; the previous tiles serve again and passed the smoke test |
-| `2` | Refused: usage, missing files or a rejected build; nothing was changed |
-| `3` | Activation failed; the previous tiles are unhealthy too, or there were none |
+| `2` | Refused or failed before the link was touched: usage, missing files or scripts, a rejected build, an unreadable rejection state or another activation running; nothing was changed |
+| `3` | Activation failed; the previous tiles are unhealthy too, or there were none; also an unexpected error after the link was touched |
+
+| Exit code of `build.sh` | Meaning |
+| --- | --- |
+| `0` | Published |
+| `1` | Failed, whatever status the failing step returned (recorded with the failing step; a stop by `SIGTERM` or `SIGINT` counts as failed) |
+| `2` | Refused before the first step: another build holds the lock, the build id exists or is invalid; nothing is recorded |
 
 `build.sh` and `activate_tiles.sh` record every attempt in `BUILDS_DIRECTORY/status.json`, together with the rejected build ids; see [docs/format.md](docs/format.md#status-file). A failure to write the file is logged and never changes the exit status.
 

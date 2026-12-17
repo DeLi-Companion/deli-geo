@@ -75,7 +75,7 @@ main() {
     pmtiles extract "${basemap_url}" "${map_directory}/map.pmtiles" --region="${region_collection}" --maxzoom="${MAP_MAXIMUM_ZOOM}"
 
     log_info "Adding glyphs and sprites from basemaps-assets ${ASSETS_COMMIT}"
-    curl --fail --location --silent --show-error --output "${assets_archive}" "${assets_url}"
+    curl --fail --location --silent --show-error --retry 3 --retry-connrefused --retry-delay 10 --output "${assets_archive}" "${assets_url}"
     if ! printf '%s  %s\n' "${ASSETS_SHA256}" "${assets_archive}" | sha256sum --check --status; then
         log_error "Checksum mismatch for ${assets_url}"
         exit 1

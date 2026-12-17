@@ -67,15 +67,19 @@ A geo build is one directory named after its UTC build date (`YYYY-MM-DD`). Cons
 | --- | --- |
 | `attempts` | Newest last, at most the newest 50 |
 | `kind` | `build`, `activation` or `rejection` |
-| `outcome` | `build`: `published` or `failed`. `activation`: `activated`, `switched_back` (failed, previous tiles serve again) or `unhealthy` (failed, previous tiles are unhealthy too or there were none). `rejection`: `rejected` or `released` |
+| `outcome` | `build`: `published` or `failed`. `activation`: `activated`, `switched_back` (failed, previous tiles serve again), `unhealthy` (failed, previous tiles are unhealthy too or there were none) or `deferred` (a host wrapper postponed the activation, for example inside a busy window). `rejection`: `rejected` or `released` |
 | `started_at`, `finished_at` | UTC `YYYY-MM-DDTHH:MM:SSZ`; `finished_at` is the time the attempt was recorded |
-| `failed_step` | `download`, `addresses`, `postcode_areas`, `tiles`, `map` or `publish` for a failed build; `null` otherwise |
+| `failed_step` | For a failed build the build step (`download`, `addresses`, `postcode_areas`, `tiles`, `map` or `publish`) or `upload` (written by a host wrapper); `status.sh record` accepts any `^[a-z_]+$`. `null` otherwise |
 | `reason` | Text of a rejection; `null` otherwise |
 | `rejected_build_ids` | Builds that tile activation refuses; a build is added when its activation fails, with the reason `tile smoke test failed` or `tile activation failed` (Valhalla did not start) |
 
 A failed build is recorded with its build id although no build directory exists. A run that is refused before the first step (lock held, build id already exists, invalid build id) records nothing. Writes are serialized with `flock` on `builds/.status.lock` and replace the file atomically. A missing file counts as empty; a corrupt file is kept as `status.json.corrupt` and replaced on the next write.
 
-`status.sh reject BUILDS_DIRECTORY BUILD_ID REASON` and `status.sh release BUILDS_DIRECTORY BUILD_ID` change the rejection list by hand; `status.sh is-rejected` answers with exit status 0 or 1.
+`status.sh reject BUILDS_DIRECTORY BUILD_ID REASON` and `status.sh release BUILDS_DIRECTORY BUILD_ID` change the rejection list by hand; `status.sh is-rejected` answers with exit status 0 (rejected) or 1 (not rejected); any error, including a failing `jq`, exits 2.
+
+Rejection is keyed by build id. Recording a build as `published` removes its id from `rejected_build_ids` (the build directory was deleted and the id built again); the history keeps the earlier entries.
+
+`.status.lock` and `.activation.lock` are opened for writing. The build container and the host scripts must run as the same uid (the image runs as `1000:1000`); a lock file created by another uid blocks the other side.
 
 ## Versioning
 

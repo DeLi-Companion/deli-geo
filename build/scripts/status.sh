@@ -4,10 +4,11 @@
 #
 # Usage:
 #   status.sh record BUILDS_DIRECTORY KIND BUILD_ID OUTCOME STARTED_AT [FAILED_STEP]
-#       KIND build: OUTCOME published or failed; KIND activation: OUTCOME activated, switched_back or unhealthy
+#       KIND build: OUTCOME published or failed; KIND activation: OUTCOME activated, switched_back, unhealthy or deferred
+#       FAILED_STEP: a build step, or upload (written by a host wrapper); lower-case letters and underscores
 #   status.sh reject BUILDS_DIRECTORY BUILD_ID REASON
 #   status.sh release BUILDS_DIRECTORY BUILD_ID
-#   status.sh is-rejected BUILDS_DIRECTORY BUILD_ID    exit 0 if rejected, 1 if not
+#   status.sh is-rejected BUILDS_DIRECTORY BUILD_ID    exit 0 if rejected, 1 if not, 2 on any error
 #
 # Requirements:
 #   - jq, flock
@@ -22,6 +23,7 @@ IFS=$'\n\t'
 SCRIPT_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIRECTORY
 readonly ATTEMPTS_TO_KEEP=50
+ERROR_EXIT_STATUS=1
 readonly EMPTY_STATUS='{"attempts": [], "rejected_build_ids": []}'
 # shellcheck source=common.sh
 source "${SCRIPT_DIRECTORY}/common.sh"
@@ -95,7 +97,7 @@ record_attempt() {
     require_build_id "${build_id}"
     case "${kind}" in
         build) require_choice "outcome of a build" "${outcome}" published failed ;;
-        activation) require_choice "outcome of an activation" "${outcome}" activated switched_back unhealthy ;;
+        activation) require_choice "outcome of an activation" "${outcome}" activated switched_back unhealthy deferred ;;
         *) log_error "Invalid kind: ${kind}"; exit 1 ;;
     esac
     if [[ ! "${started_at}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
@@ -103,9 +105,16 @@ record_attempt() {
         exit 1
     fi
 
+    if [[ -n "${failed_step}" && ! "${failed_step}" =~ ^[a-z_]+$ ]]; then
+        log_error "Invalid failed_step, expected lower-case letters and underscores: ${failed_step}"
+        exit 1
+    fi
+
+    # A published build id is no longer rejected: the rejection belonged to an earlier build under the same id.
     # shellcheck disable=SC2016 # $names are jq variables
     update_status "${builds_directory}" '
-        .attempts |= ((. + [{
+        (if $kind == "build" and $outcome == "published" then .rejected_build_ids |= map(select(. != $build_id)) else . end)
+        | .attempts |= ((. + [{
             kind: $kind,
             build_id: $build_id,
             outcome: $outcome,
@@ -145,15 +154,21 @@ change_rejection() {
         --arg now "$(date --utc +%Y-%m-%dT%H:%M:%SZ)" --arg keep "${ATTEMPTS_TO_KEEP}"
 }
 
+# Returns 0 if rejected, 1 if not, 2 if jq or the status file could not answer.
 is_rejected() {
     local builds_directory="$1"
     local build_id="$2"
-    read_status "${builds_directory}" | jq --exit-status --arg build_id "${build_id}" '.rejected_build_ids | index($build_id) != null' >/dev/null
+    local pipeline_status=0
+    read_status "${builds_directory}" | jq --exit-status --arg build_id "${build_id}" '.rejected_build_ids | index($build_id) != null' >/dev/null || pipeline_status=$?
+    case "${pipeline_status}" in
+        0 | 1) return "${pipeline_status}" ;;
+        *) log_error "Could not read the rejected build ids (status ${pipeline_status})"; return 2 ;;
+    esac
 }
 
 usage_error() {
     log_error "Usage: status.sh record|reject|release|is-rejected BUILDS_DIRECTORY ... (see --help)"
-    exit 1
+    exit "${ERROR_EXIT_STATUS}"
 }
 
 main() {
@@ -162,14 +177,26 @@ main() {
         return 0
     fi
 
-    require_command jq flock
+    # is-rejected keeps exit status 1 for "not rejected", so its errors exit 2
+    if [[ "${1:-}" == "is-rejected" ]]; then
+        ERROR_EXIT_STATUS=2
+    fi
+    if ! (require_command jq flock); then
+        exit "${ERROR_EXIT_STATUS}"
+    fi
     local command_name="${1:-}"
     [[ $# -ge 1 ]] && shift
     case "${command_name}" in
         record) [[ $# -ge 5 && $# -le 6 ]] || usage_error; record_attempt "$@" ;;
         reject) [[ $# -eq 3 ]] || usage_error; change_rejection "$1" "$2" rejected "$3" ;;
         release) [[ $# -eq 2 ]] || usage_error; change_rejection "$1" "$2" released ;;
-        is-rejected) [[ $# -eq 2 ]] || usage_error; require_build_id "$2"; is_rejected "$@" ;;
+        is-rejected)
+            [[ $# -eq 2 ]] || usage_error
+            if ! (require_build_id "$2"); then exit 2; fi
+            local rejected_status=0
+            is_rejected "$@" || rejected_status=$?
+            exit "${rejected_status}"
+            ;;
         *) usage_error ;;
     esac
 }

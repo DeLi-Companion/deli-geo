@@ -17,12 +17,14 @@ function makeActivationSandbox(string $smokeStatuses, string $dockerStatuses = '
         mkdir($root.'/builds/'.$buildId.'/valhalla', 0777, true);
         file_put_contents($root.'/builds/'.$buildId.'/valhalla/valhalla_tiles.tar', 'tiles');
         file_put_contents($root.'/builds/'.$buildId.'/valhalla/valhalla.json', '{}');
+        $regions = $buildId === '2026-01-01' ? [['name' => 'berlin']] : [['name' => 'berlin'], ['name' => 'hessen']];
+        file_put_contents($root.'/builds/'.$buildId.'/manifest.json', json_encode(['regions' => $regions], JSON_THROW_ON_ERROR));
     }
     symlink($root.'/builds/2026-01-01/valhalla', $root.'/tiles');
 
     file_put_contents($root.'/bin/docker', "#!/bin/bash\nprintf '%s\\n' \"\$*\" >> \"\${STUB_ROOT}/docker.log\"\nstatus_file=\"\${STUB_ROOT}/docker.statuses\"\nstatus=\"\$(head -n 1 \"\${status_file}\")\"\nsed -i 1d \"\${status_file}\"\nexit \"\${status:-0}\"\n");
     file_put_contents($root.'/docker.statuses', $dockerStatuses);
-    file_put_contents($root.'/smoke.sh', "#!/bin/bash\nprintf 'smoke\\n' >> \"\${STUB_ROOT}/smoke.log\"\nstatus_file=\"\${STUB_ROOT}/smoke.statuses\"\nstatus=\"\$(head -n 1 \"\${status_file}\")\"\nsed -i 1d \"\${status_file}\"\nexit \"\${status}\"\n");
+    file_put_contents($root.'/smoke.sh', "#!/bin/bash\nprintf 'smoke\\n' >> \"\${STUB_ROOT}/smoke.log\"\nprintf '%s\\n' \"\${DELI_GEO_SMOKE_REGIONS-unset}\" >> \"\${STUB_ROOT}/regions.log\"\nstatus_file=\"\${STUB_ROOT}/smoke.statuses\"\nstatus=\"\$(head -n 1 \"\${status_file}\")\"\nsed -i 1d \"\${status_file}\"\nexit \"\${status}\"\n");
     file_put_contents($root.'/smoke.statuses', $smokeStatuses);
     chmod($root.'/bin/docker', 0755);
     chmod($root.'/smoke.sh', 0755);
@@ -45,10 +47,10 @@ function makeActivationSandbox(string $smokeStatuses, string $dockerStatuses = '
  * @param  array{root: string, builds: string, link: string, env: array<string, string>}  $sandbox
  * @return array{exitCode: int, stdout: string, stderr: string}
  */
-function runActivation(array $sandbox, string $buildId): array
+function runActivation(array $sandbox, string $buildId, string $script = 'build/scripts/activate_tiles.sh'): array
 {
     $process = proc_open(
-        ['bash', 'build/scripts/activate_tiles.sh', $sandbox['builds'], $buildId],
+        ['bash', $script, $sandbox['builds'], $buildId],
         [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes,
         dirname(__DIR__, 3),
@@ -154,5 +156,90 @@ it('records an activation', function (): void {
         ->and(readlink($sandbox['link']))->toBe($sandbox['root'].'/builds/2026-01-02/valhalla')
         ->and($status['attempts'])->toHaveCount(1)
         ->and($status['attempts'][0])->toMatchArray(['kind' => 'activation', 'build_id' => '2026-01-02', 'outcome' => 'activated'])
-        ->and($status['rejected_build_ids'])->toBe([]);
+        ->and($status['rejected_build_ids'])->toBe([])
+        ->and($result['stderr'])->not->toContain('[ERROR]');
+});
+
+it('derives the smoke regions from the manifests and lets the variable win', function (): void {
+    $sandbox = makeActivationSandbox("1\n0\n");
+    runActivation($sandbox, '2026-01-02');
+
+    expect(trim((string) file_get_contents($sandbox['root'].'/regions.log')))->toBe("berlin,hessen\nberlin");
+
+    $explicit = makeActivationSandbox("0\n");
+    $explicit['env']['DELI_GEO_SMOKE_REGIONS'] = 'hessen';
+    runActivation($explicit, '2026-01-02');
+
+    expect(trim((string) file_get_contents($explicit['root'].'/regions.log')))->toBe('hessen');
+});
+
+it('refuses while another activation holds the lock', function (): void {
+    $sandbox = makeActivationSandbox("0\n");
+    $lock = fopen($sandbox['builds'].'/.activation.lock', 'c');
+    flock($lock, LOCK_EX);
+
+    $result = runActivation($sandbox, '2026-01-02');
+    fclose($lock);
+
+    expect($result['exitCode'])->toBe(2)
+        ->and($result['stderr'])->toContain('Another activation is running')
+        ->and(readlink($sandbox['link']))->toBe($sandbox['root'].'/builds/2026-01-01/valhalla')
+        ->and(file_exists($sandbox['root'].'/docker.log'))->toBeFalse();
+});
+
+// Regression: is-rejected exits 1 for "not rejected", so errors must not look like it and let a rejected build through.
+it('refuses when the rejection state cannot be read', function (): void {
+    $sandbox = makeActivationSandbox("0\n");
+    $scripts = $sandbox['root'].'/scripts';
+    mkdir($scripts);
+    foreach (['activate_tiles.sh', 'common.sh'] as $file) {
+        copy(dirname(__DIR__, 3).'/build/scripts/'.$file, $scripts.'/'.$file);
+        chmod($scripts.'/'.$file, 0755);
+    }
+    file_put_contents($scripts.'/status.sh', "#!/bin/bash\nexit 127\n");
+    chmod($scripts.'/status.sh', 0755);
+
+    $result = runActivation($sandbox, '2026-01-02', $scripts.'/activate_tiles.sh');
+
+    expect($result['exitCode'])->toBe(2)
+        ->and($result['stderr'])->toContain('Cannot read the rejection state of build 2026-01-02')
+        ->and(readlink($sandbox['link']))->toBe($sandbox['root'].'/builds/2026-01-01/valhalla');
+
+    unlink($scripts.'/status.sh');
+    $missing = runActivation($sandbox, '2026-01-02', $scripts.'/activate_tiles.sh');
+
+    expect($missing['exitCode'])->toBe(2)
+        ->and($missing['stderr'])->toContain('status.sh');
+});
+
+it('exits 2 for an unexpected error before the link is touched and 3 after it', function (): void {
+    $before = makeActivationSandbox("0\n");
+    unlink($before['root'].'/builds/2026-01-02/valhalla/valhalla.json');
+    chmod($before['builds'], 0555);
+    $refused = runActivation($before, '2026-01-02');
+    chmod($before['builds'], 0755);
+
+    $after = makeActivationSandbox("0\n");
+    mkdir($after['link'].'.new');
+    $failed = runActivation($after, '2026-01-02');
+
+    expect($refused['exitCode'])->toBe(2)
+        ->and($failed['exitCode'])->toBe(3);
+});
+
+// Regression: re-activating the serving build must not switch back to itself and reject it.
+it('re-tests the build that already serves without rejecting it', function (): void {
+    $sandbox = makeActivationSandbox("0\n1\n");
+
+    $success = runActivation($sandbox, '2026-01-01');
+    $failure = runActivation($sandbox, '2026-01-01');
+    $status = readActivationStatus($sandbox);
+
+    expect($success['exitCode'])->toBe(0)
+        ->and($failure['exitCode'])->toBe(3)
+        ->and($status['rejected_build_ids'])->toBe([])
+        ->and($status['attempts'])->toHaveCount(2)
+        ->and($status['attempts'][0]['outcome'])->toBe('activated')
+        ->and($status['attempts'][1]['outcome'])->toBe('unhealthy')
+        ->and(readlink($sandbox['link']))->toBe($sandbox['root'].'/builds/2026-01-01/valhalla');
 });

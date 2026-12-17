@@ -272,7 +272,7 @@ jobs:
 
   publish:
     name: Publish image
-    needs: [library, tooling, geo-build]
+    needs: [library, tooling, geo-build, geo-build-state]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
