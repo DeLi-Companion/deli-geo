@@ -162,6 +162,7 @@ jobs:
 
   geo-build-state:
     name: Geo build (state)
+    needs: [geo-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
