@@ -113,6 +113,8 @@ A host copy of the activation needs `scripts/activate_tiles.sh`, `scripts/common
 
 `Geo build (Berlin)` builds the image, runs the Berlin build, loads it with the library, runs the smoke test and publishes the image on `main`. `Geo build (state)` builds `rheinland-pfalz`, `hessen` and `baden-wuerttemberg` each from its own Geofabrik extract, loads the build, checks the manifest's smoke addresses (`composer test:build`) and runs the smoke test. It runs on `main` and on pull requests that change `build/` or the workflow, and never publishes or records references.
 
+Both jobs take the extract from the GitHub Actions cache (key `geofabrik-<region>-<ISO year-week>`) and download it from Geofabrik at most once per week and region; if that download fails, an extract from an earlier week is used. The build reads it through a `file://` source URL.
+
 ### Example stack
 
 [examples/compose.yaml](examples/compose.yaml) runs Valhalla 3.9.1, VROOM 1.15.0 on Valhalla and the build image. `GEO_BUILD_IMAGE` must name a published commit tag; there is no `latest` tag.
