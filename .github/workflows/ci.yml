@@ -102,6 +102,41 @@ jobs:
           build-args: BUILD_JOBS=4
           cache-from: type=gha,scope=geo-build
           cache-to: type=gha,scope=geo-build,mode=max
+      - name: Determine the ISO week
+        id: week
+        run: echo "week=$(date --utc +%G-%V)" >> "${GITHUB_OUTPUT}"
+      - id: geofabrik_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/geofabrik
+          key: geofabrik-berlin-${{ steps.week.outputs.week }}
+          restore-keys: geofabrik-berlin-
+      - name: Fetch the extract
+        env:
+          REGION: berlin
+          CACHE_HIT: ${{ steps.geofabrik_cache.outputs.cache-hit }}
+        run: |
+          directory="${RUNNER_TEMP}/geofabrik"
+          file="${directory}/${REGION}-latest.osm.pbf"
+          mkdir -p "${directory}"
+          if [ "${CACHE_HIT}" = "true" ]; then
+            echo "Using this week's cached extract"
+            exit 0
+          fi
+          base_url="https://download.geofabrik.de/europe/germany/${REGION}-latest.osm.pbf"
+          download_options=(--fail --location --silent --show-error --retry 6 --retry-connrefused --retry-delay 30)
+          if curl "${download_options[@]}" --output "${file}.download" "${base_url}" \
+            && curl "${download_options[@]}" --output "${file}.md5.download" "${base_url}.md5" \
+            && [ "$(md5sum "${file}.download" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "${file}.md5.download")" ]; then
+            mv "${file}.download" "${file}"
+            mv "${file}.md5.download" "${file}.md5"
+          elif [ -s "${file}" ] && [ -s "${file}.md5" ]; then
+            rm -f "${file}.download" "${file}.md5.download"
+            echo "::warning::Geofabrik download failed; using an extract from an earlier week"
+          else
+            echo "::error::Geofabrik download failed and no cached extract exists"
+            exit 1
+          fi
       - name: Build the Berlin geo data
         run: |
           build_id="$(date --utc +%F)"
@@ -109,7 +144,8 @@ jobs:
           mkdir -p "${data_directory}"
           docker run --rm --user "$(id -u):$(id -g)" \
             --volume "${data_directory}:/data" \
-            --env DELI_GEO_SOURCE_URL=https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf \
+            --volume "${RUNNER_TEMP}/geofabrik:/source:ro" \
+            --env DELI_GEO_SOURCE_URL=file:///source/berlin-latest.osm.pbf \
             --env DELI_GEO_REGIONS=berlin \
             --env DELI_GEO_SMOKE_REGIONS=berlin \
             --env DELI_GEO_BUILD_ID="${build_id}" \
@@ -222,6 +258,44 @@ jobs:
           build-args: BUILD_JOBS=4
           cache-from: type=gha,scope=geo-build
       - if: steps.changes.outputs.relevant == 'true'
+        name: Determine the ISO week
+        id: week
+        run: echo "week=$(date --utc +%G-%V)" >> "${GITHUB_OUTPUT}"
+      - if: steps.changes.outputs.relevant == 'true'
+        id: geofabrik_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/geofabrik
+          key: geofabrik-${{ matrix.region }}-${{ steps.week.outputs.week }}
+          restore-keys: geofabrik-${{ matrix.region }}-
+      - if: steps.changes.outputs.relevant == 'true'
+        name: Fetch the extract
+        env:
+          REGION: ${{ matrix.region }}
+          CACHE_HIT: ${{ steps.geofabrik_cache.outputs.cache-hit }}
+        run: |
+          directory="${RUNNER_TEMP}/geofabrik"
+          file="${directory}/${REGION}-latest.osm.pbf"
+          mkdir -p "${directory}"
+          if [ "${CACHE_HIT}" = "true" ]; then
+            echo "Using this week's cached extract"
+            exit 0
+          fi
+          base_url="https://download.geofabrik.de/europe/germany/${REGION}-latest.osm.pbf"
+          download_options=(--fail --location --silent --show-error --retry 6 --retry-connrefused --retry-delay 30)
+          if curl "${download_options[@]}" --output "${file}.download" "${base_url}" \
+            && curl "${download_options[@]}" --output "${file}.md5.download" "${base_url}.md5" \
+            && [ "$(md5sum "${file}.download" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "${file}.md5.download")" ]; then
+            mv "${file}.download" "${file}"
+            mv "${file}.md5.download" "${file}.md5"
+          elif [ -s "${file}" ] && [ -s "${file}.md5" ]; then
+            rm -f "${file}.download" "${file}.md5.download"
+            echo "::warning::Geofabrik download failed; using an extract from an earlier week"
+          else
+            echo "::error::Geofabrik download failed and no cached extract exists"
+            exit 1
+          fi
+      - if: steps.changes.outputs.relevant == 'true'
         name: Build the ${{ matrix.region }} geo data
         env:
           REGION: ${{ matrix.region }}
@@ -231,7 +305,8 @@ jobs:
           mkdir -p "${data_directory}"
           docker run --rm --user "$(id -u):$(id -g)" \
             --volume "${data_directory}:/data" \
-            --env DELI_GEO_SOURCE_URL="https://download.geofabrik.de/europe/germany/${REGION}-latest.osm.pbf" \
+            --volume "${RUNNER_TEMP}/geofabrik:/source:ro" \
+            --env DELI_GEO_SOURCE_URL="file:///source/${REGION}-latest.osm.pbf" \
             --env DELI_GEO_REGIONS="${REGION}" \
             --env DELI_GEO_SMOKE_REGIONS="${REGION}" \
             --env DELI_GEO_BUILD_ID="${build_id}" \
