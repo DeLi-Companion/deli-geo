@@ -5,5 +5,10 @@
         [13.3777, 52.5163],
         [13.4086, 52.5186],
         [13.4132, 52.5219]
+    ],
+    "addresses": [
+        {"postal_code": "10115", "street_name": "Invalidenstraße", "house_number": "43"},
+        {"postal_code": "10117", "street_name": "Unter den Linden", "house_number": "6"},
+        {"postal_code": "10178", "street_name": "Rathausstraße", "house_number": "15"}
     ]
 }

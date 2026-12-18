@@ -12,7 +12,7 @@ use DeLiCompanion\Geo\Manifest\ManifestReader;
 use DeLiCompanion\Geo\Tests\Support\TestDatabase;
 use PHPUnit\Framework\Assert;
 
-it('loads a real geo build and finds public Berlin addresses', function (): void {
+it('loads a real geo build and finds its smoke addresses', function (): void {
     $buildDirectory = getenv('DELI_GEO_BUILD_DIRECTORY');
 
     if (! is_string($buildDirectory) || $buildDirectory === '') {
@@ -35,13 +35,11 @@ it('loads a real geo build and finds public Berlin addresses', function (): void
 
     $lookup = new AddressLookup($connection);
 
-    foreach ([
-        ['10115', 'Invalidenstraße', '43'],
-        ['10117', 'Unter den Linden', '6'],
-        ['10178', 'Rathausstraße', '15'],
-    ] as [$postalCode, $streetName, $houseNumber]) {
-        expect($lookup->find(new AddressQuery($postalCode, $streetName, $houseNumber))->kind)
-            ->toBe(MatchKind::Exact, "{$streetName} {$houseNumber}, {$postalCode}");
+    expect($manifest->smokeAddresses)->not->toBeEmpty('the build has no smoke addresses');
+
+    foreach ($manifest->smokeAddresses as $smokeAddress) {
+        expect($lookup->find(new AddressQuery($smokeAddress->postalCode, $smokeAddress->streetName, $smokeAddress->houseNumber))->kind)
+            ->toBe(MatchKind::Exact, "{$smokeAddress->streetName} {$smokeAddress->houseNumber}, {$smokeAddress->postalCode}");
     }
 
     foreach (['map', 'valhalla_tiles', 'valhalla_config', 'valhalla_admins'] as $role) {

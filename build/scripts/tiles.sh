@@ -40,17 +40,39 @@ main() {
     local work_directory="${DELI_GEO_DATA_DIRECTORY}/work"
     local valhalla_directory="${work_directory}/valhalla"
     local regions_extract="${work_directory}/regions.osm.pbf"
+    local regions_work_directory="${work_directory}/regions"
+    local extract_config="${work_directory}/regions-extract.json"
     local build_config="${work_directory}/valhalla-build.json"
     require_file "${source}"
 
-    local bbox
-    bbox="$(read_union_bbox "${REGIONS_DIRECTORY}" "${DELI_GEO_REGIONS}")"
+    local -a region_names
+    IFS=',' read -ra region_names <<< "${DELI_GEO_REGIONS}"
+    local -a name_and_path_pairs=()
+    local region_name
+    for region_name in "${region_names[@]}"; do
+        name_and_path_pairs+=("${region_name}" "$(region_file "${REGIONS_DIRECTORY}" "${region_name}")")
+    done
 
     rm -rf "${valhalla_directory}"
     mkdir -p "${valhalla_directory}/tiles"
 
-    log_info "Cutting regions ${DELI_GEO_REGIONS} (${bbox})"
-    osmium extract --overwrite --bbox "${bbox}" --output "${regions_extract}" "${source}"
+    log_info "Cutting regions ${DELI_GEO_REGIONS} along their polygons"
+    rm -rf "${regions_work_directory}"
+    mkdir -p "${regions_work_directory}"
+    local -a extract_files=()
+    for region_name in "${region_names[@]}"; do
+        extract_files+=("${regions_work_directory}/${region_name}.osm.pbf")
+    done
+    jq --null-input --compact-output \
+        --arg directory "${regions_work_directory}" \
+        --args '{
+            directory: $directory,
+            extracts: [$ARGS.positional | _nwise(2) | {output: (.[0] + ".osm.pbf"), polygon: {file_name: .[1], file_type: "geojson"}}]
+        }' \
+        "${name_and_path_pairs[@]}" > "${extract_config}"
+    osmium extract --config "${extract_config}" --overwrite "${source}"
+    osmium merge --overwrite --output "${regions_extract}" "${extract_files[@]}"
+    rm -rf "${regions_work_directory}" "${extract_config}"
 
     valhalla_build_config \
         --mjolnir-tile-dir "${valhalla_directory}/tiles" \

@@ -47,6 +47,8 @@ final class ManifestReader
             $this->createdAt($directory, $data['created_at'] ?? null),
             $this->files($directory, $data['files'] ?? null),
             $this->checksums($directory, $checksumsFile),
+            $this->regions($directory, $data['regions'] ?? []),
+            $this->smokeAddresses($directory, $data['smoke_addresses'] ?? []),
         );
     }
 
@@ -102,6 +104,66 @@ final class ManifestReader
                 throw InvalidManifest::because($directory, 'files must map roles to relative paths');
             }
             $validated[$role] = $path;
+        }
+
+        return $validated;
+    }
+
+    /**
+     * @return list<Region>
+     */
+    private function regions(string $directory, mixed $regions): array
+    {
+        if (! is_array($regions) || ! array_is_list($regions)) {
+            throw InvalidManifest::because($directory, 'regions must be a list');
+        }
+
+        $validated = [];
+        foreach ($regions as $region) {
+            $name = is_array($region) ? ($region['name'] ?? null) : null;
+            $boundingBox = is_array($region) ? ($region['bbox'] ?? null) : null;
+
+            if (! is_string($name) || $name === '') {
+                throw InvalidManifest::because($directory, 'regions must each have a name');
+            }
+            if (! is_array($boundingBox) || ! array_is_list($boundingBox) || count($boundingBox) !== 4) {
+                throw InvalidManifest::because($directory, "regions bbox of {$name} must be four numbers");
+            }
+
+            $numbers = [];
+            foreach ($boundingBox as $number) {
+                if (! is_int($number) && ! is_float($number)) {
+                    throw InvalidManifest::because($directory, "regions bbox of {$name} must be four numbers");
+                }
+                $numbers[] = (float) $number;
+            }
+
+            $validated[] = new Region($name, [$numbers[0], $numbers[1], $numbers[2], $numbers[3]]);
+        }
+
+        return $validated;
+    }
+
+    /**
+     * @return list<SmokeAddress>
+     */
+    private function smokeAddresses(string $directory, mixed $smokeAddresses): array
+    {
+        if (! is_array($smokeAddresses) || ! array_is_list($smokeAddresses)) {
+            throw InvalidManifest::because($directory, 'smoke_addresses must be a list');
+        }
+
+        $validated = [];
+        foreach ($smokeAddresses as $smokeAddress) {
+            $postalCode = is_array($smokeAddress) ? ($smokeAddress['postal_code'] ?? null) : null;
+            $streetName = is_array($smokeAddress) ? ($smokeAddress['street_name'] ?? null) : null;
+            $houseNumber = is_array($smokeAddress) ? ($smokeAddress['house_number'] ?? null) : null;
+
+            if (! is_string($postalCode) || ! is_string($streetName) || ! is_string($houseNumber)) {
+                throw InvalidManifest::because($directory, 'smoke_addresses must each have string postal_code, street_name and house_number');
+            }
+
+            $validated[] = new SmokeAddress($postalCode, $streetName, $houseNumber);
         }
 
         return $validated;

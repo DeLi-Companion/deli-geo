@@ -37,7 +37,7 @@ final class TestDatabase
                 geo_addresses, geo_streets,
                 geo_addresses_next, geo_streets_next,
                 geo_addresses_previous, geo_streets_previous,
-                geo_build_state, geo_address_staging, geo_address_located, geo_postcode_area_staging
+                geo_build_state, geo_rejected_builds, geo_address_staging, geo_address_located, geo_postcode_area_staging
         SQL);
         (new GeoSchema($connection))->createExtensions();
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Description: Smoke-tests Valhalla (matrix and route) and VROOM (one optimized tour) with fixed coordinates of a region.
+# Description: Smoke-tests Valhalla (matrix and route) and VROOM (one optimized tour) with fixed coordinates of each selected region.
 #
 # Requirements:
 #   - curl, jq
@@ -8,7 +8,7 @@
 # Variables (with defaults):
 #   DELI_GEO_VALHALLA_URL     Valhalla base URL (default: http://localhost:8002)
 #   DELI_GEO_VROOM_URL        VROOM base URL (default: http://localhost:3000)
-#   DELI_GEO_SMOKE_REGION     Region whose smoke coordinates are used (default: berlin)
+#   DELI_GEO_SMOKE_REGIONS    Comma-separated regions whose smoke coordinates are used, one after the other (default: berlin)
 #
 
 set -euo pipefail
@@ -24,7 +24,7 @@ trap 'log_error "Failed in ${BASH_SOURCE[0]} at line ${LINENO}"' ERR
 
 DELI_GEO_VALHALLA_URL="${DELI_GEO_VALHALLA_URL:-http://localhost:8002}"
 DELI_GEO_VROOM_URL="${DELI_GEO_VROOM_URL:-http://localhost:3000}"
-DELI_GEO_SMOKE_REGION="${DELI_GEO_SMOKE_REGION:-berlin}"
+DELI_GEO_SMOKE_REGIONS="${DELI_GEO_SMOKE_REGIONS:-berlin}"
 
 post_json() {
     local url="$1"
@@ -86,6 +86,11 @@ check_optimization() {
     log_info "VROOM optimization OK"
 }
 
+check_region() {
+    local smoke_file="$1"
+    check_matrix "${smoke_file}" && check_route "${smoke_file}" && check_optimization "${smoke_file}"
+}
+
 main() {
     if [[ "${1:-}" == "--help" ]]; then
         show_help "${BASH_SOURCE[0]}"
@@ -94,13 +99,18 @@ main() {
 
     require_command curl jq
 
-    local smoke_file="${REGIONS_DIRECTORY}/${DELI_GEO_SMOKE_REGION}.smoke.json"
-    require_file "${smoke_file}"
-
-    check_matrix "${smoke_file}"
-    check_route "${smoke_file}"
-    check_optimization "${smoke_file}"
-    log_info "Smoke test passed for ${DELI_GEO_SMOKE_REGION}"
+    local -a region_names
+    IFS=',' read -ra region_names <<< "${DELI_GEO_SMOKE_REGIONS}"
+    local region_name smoke_file
+    for region_name in "${region_names[@]}"; do
+        smoke_file="${REGIONS_DIRECTORY}/${region_name}.smoke.json"
+        require_file "${smoke_file}"
+        if ! check_region "${smoke_file}"; then
+            log_error "Smoke test failed for region ${region_name}"
+            return 1
+        fi
+        log_info "Smoke test passed for ${region_name}"
+    done
 }
 
 main "$@"

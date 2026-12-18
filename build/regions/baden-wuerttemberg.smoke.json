@@ -1,0 +1,13 @@
+{
+    "depot": [9.1835, 48.7786],
+    "stops": [
+        [9.1775, 48.7748],
+        [9.1816, 48.7841],
+        [9.1794, 48.7784],
+        [9.1835, 48.7763]
+    ],
+    "addresses": [
+        {"postal_code": "70173", "street_name": "Konrad-Adenauer-Straße", "house_number": "3"},
+        {"postal_code": "70173", "street_name": "Marktplatz", "house_number": "1"}
+    ]
+}

@@ -191,6 +191,59 @@ final readonly class AddressLoader
         return $this->buildIdForRole('current');
     }
 
+    public function loadedNextBuildId(): ?string
+    {
+        return $this->whileLocked(
+            fn (): ?string => $this->schema->tablesExist('_next') ? $this->buildIdForRole('next') : null,
+        );
+    }
+
+    public function reject(string $buildId, string $reason): void
+    {
+        $this->whileLocked(function () use ($buildId, $reason): void {
+            $this->schema->createStateTable();
+            Query::execute(
+                $this->connection,
+                <<<'SQL'
+                    INSERT INTO geo_rejected_builds (build_id, reason) VALUES (:build_id, :reason)
+                    ON CONFLICT (build_id) DO UPDATE SET reason = EXCLUDED.reason, rejected_at = now()
+                SQL,
+                ['build_id' => $buildId, 'reason' => $reason],
+            );
+        });
+    }
+
+    public function release(string $buildId): void
+    {
+        $this->whileLocked(function () use ($buildId): void {
+            if ($this->rejectedBuildsTableExists()) {
+                Query::execute($this->connection, 'DELETE FROM geo_rejected_builds WHERE build_id = :build_id', ['build_id' => $buildId]);
+            }
+        });
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function rejectedBuildIds(): array
+    {
+        return $this->whileLocked(function (): array {
+            if (! $this->rejectedBuildsTableExists()) {
+                return [];
+            }
+
+            return array_map(
+                static fn (array $row): string => (string) $row['build_id'],
+                Query::rows($this->connection, 'SELECT build_id FROM geo_rejected_builds ORDER BY build_id DESC'),
+            );
+        });
+    }
+
+    private function rejectedBuildsTableExists(): bool
+    {
+        return (int) Query::scalar($this->connection, "SELECT (to_regclass('geo_rejected_builds') IS NOT NULL)::int") === 1;
+    }
+
     private function loadNextTables(Manifest $manifest): LoadReport
     {
         $addressesPath = $manifest->verifiedPath('addresses');

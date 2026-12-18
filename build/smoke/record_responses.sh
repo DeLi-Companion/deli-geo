@@ -10,7 +10,7 @@
 # Variables (with defaults):
 #   DELI_GEO_VALHALLA_URL     Valhalla base URL (default: http://localhost:8002)
 #   DELI_GEO_VROOM_URL        VROOM base URL (default: http://localhost:3000)
-#   DELI_GEO_SMOKE_REGION     Region whose reference requests are sent (default: berlin)
+#   DELI_GEO_SMOKE_REGIONS    Comma-separated regions; only the first one is recorded (default: berlin)
 #
 
 set -euo pipefail
@@ -26,7 +26,7 @@ trap 'log_error "Failed in ${BASH_SOURCE[0]} at line ${LINENO}"' ERR
 
 DELI_GEO_VALHALLA_URL="${DELI_GEO_VALHALLA_URL:-http://localhost:8002}"
 DELI_GEO_VROOM_URL="${DELI_GEO_VROOM_URL:-http://localhost:3000}"
-DELI_GEO_SMOKE_REGION="${DELI_GEO_SMOKE_REGION:-berlin}"
+DELI_GEO_SMOKE_REGIONS="${DELI_GEO_SMOKE_REGIONS:-berlin}"
 
 read_service_url() {
     local service="$1"
@@ -92,7 +92,7 @@ main() {
     require_command curl jq
 
     local output_directory="$1"
-    local requests_file="${REGIONS_DIRECTORY}/${DELI_GEO_SMOKE_REGION}.recordings.json"
+    local requests_file="${REGIONS_DIRECTORY}/${DELI_GEO_SMOKE_REGIONS%%,*}.recordings.json"
     require_file "${requests_file}"
     mkdir -p "${output_directory}"
 

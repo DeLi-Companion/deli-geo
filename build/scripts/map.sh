@@ -60,8 +60,9 @@ main() {
     local assets_directory="${work_directory}/basemaps-assets"
     local assets_url="https://codeload.github.com/protomaps/basemaps-assets/tar.gz/${ASSETS_COMMIT}"
 
-    local bbox
-    bbox="$(read_union_bbox "${REGIONS_DIRECTORY}" "${DELI_GEO_REGIONS}")"
+    local region_collection="${work_directory}/regions.geojson"
+    mkdir -p "${work_directory}"
+    regions_feature_collection "${REGIONS_DIRECTORY}" "${DELI_GEO_REGIONS}" > "${region_collection}"
     local basemap_url="${DELI_GEO_BASEMAP_URL}"
     if [[ -z "${basemap_url}" ]]; then
         basemap_url="$(find_basemap_url)"
@@ -70,11 +71,11 @@ main() {
     rm -rf "${map_directory}" "${assets_directory}"
     mkdir -p "${map_directory}/fonts" "${map_directory}/sprites" "${assets_directory}"
 
-    log_info "Cutting the map ${bbox} from ${basemap_url}"
-    pmtiles extract "${basemap_url}" "${map_directory}/map.pmtiles" --bbox="${bbox}" --maxzoom="${MAP_MAXIMUM_ZOOM}"
+    log_info "Cutting the map for ${DELI_GEO_REGIONS} from ${basemap_url}"
+    pmtiles extract "${basemap_url}" "${map_directory}/map.pmtiles" --region="${region_collection}" --maxzoom="${MAP_MAXIMUM_ZOOM}"
 
     log_info "Adding glyphs and sprites from basemaps-assets ${ASSETS_COMMIT}"
-    curl --fail --location --silent --show-error --output "${assets_archive}" "${assets_url}"
+    curl --fail --location --silent --show-error --retry 6 --retry-connrefused --retry-delay 30 --output "${assets_archive}" "${assets_url}"
     if ! printf '%s  %s\n' "${ASSETS_SHA256}" "${assets_archive}" | sha256sum --check --status; then
         log_error "Checksum mismatch for ${assets_url}"
         exit 1
@@ -99,7 +100,7 @@ main() {
         '{basemap: {url: $basemap_url}, assets: {url: $assets_url, sha256: $assets_sha256}}' \
         > "${work_directory}/map-sources.json"
 
-    rm -rf "${assets_directory}" "${assets_archive}"
+    rm -rf "${assets_directory}" "${assets_archive}" "${region_collection}"
     log_info "Wrote ${map_directory}"
 }
 

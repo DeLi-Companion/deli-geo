@@ -1,0 +1,13 @@
+{
+    "depot": [8.2410, 50.0820],
+    "stops": [
+        [8.2422, 50.0819],
+        [8.2438, 50.0812],
+        [8.2465, 50.0860],
+        [8.2437, 50.0710]
+    ],
+    "addresses": [
+        {"postal_code": "65183", "street_name": "Marktstraße", "house_number": "16"},
+        {"postal_code": "65183", "street_name": "Schloßplatz", "house_number": "6"}
+    ]
+}

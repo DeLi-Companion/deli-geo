@@ -36,9 +36,18 @@ regions_as_json() {
     for region_name in "${region_names[@]}"; do
         jq --null-input \
             --arg name "${region_name}" \
-            --rawfile bbox "${REGIONS_DIRECTORY}/${region_name}.bbox" \
-            '{name: $name, bbox: ($bbox | rtrimstr("\n") | split(",") | map(tonumber))}'
+            --arg bbox "$(read_union_bbox "${REGIONS_DIRECTORY}" "${region_name}")" \
+            '{name: $name, bbox: ($bbox | split(",") | map(tonumber))}'
     done | jq --slurp '.'
+}
+
+smoke_addresses_as_json() {
+    local -a region_names
+    IFS=',' read -ra region_names <<< "${DELI_GEO_REGIONS}"
+    local region_name
+    for region_name in "${region_names[@]}"; do
+        jq '.addresses' "${REGIONS_DIRECTORY}/${region_name}.smoke.json"
+    done | jq --slurp 'add'
 }
 
 require_keep_builds() {
@@ -110,11 +119,14 @@ main() {
 
     local regions_json
     regions_json="$(regions_as_json)"
+    local smoke_addresses_json
+    smoke_addresses_json="$(smoke_addresses_as_json)"
     jq --null-input \
         --argjson format_version "${FORMAT_VERSION}" \
         --arg build_id "${DELI_GEO_BUILD_ID}" \
         --arg created_at "$(date --utc +%Y-%m-%dT%H:%M:%SZ)" \
         --argjson regions "${regions_json}" \
+        --argjson smoke_addresses "${smoke_addresses_json}" \
         --slurpfile osm_source "${DELI_GEO_DATA_DIRECTORY}/cache/source.json" \
         --slurpfile map_sources "${work_directory}/map-sources.json" \
         '{
@@ -122,6 +134,7 @@ main() {
             build_id: $build_id,
             created_at: $created_at,
             regions: $regions,
+            smoke_addresses: $smoke_addresses,
             sources: ({osm: $osm_source[0]} + $map_sources[0]),
             files: {
                 addresses: "addresses.geojsonseq.gz",

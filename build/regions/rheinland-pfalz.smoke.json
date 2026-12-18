@@ -1,0 +1,13 @@
+{
+    "depot": [8.3259, 49.7051],
+    "stops": [
+        [8.3221, 49.7039],
+        [8.3264, 49.6980],
+        [8.3216, 49.7023],
+        [8.3344, 49.7060]
+    ],
+    "addresses": [
+        {"postal_code": "55116", "street_name": "Jockel-Fuchs-Platz", "house_number": "1"},
+        {"postal_code": "67574", "street_name": "Friedrich-Ebert-Straße", "house_number": "31"}
+    ]
+}

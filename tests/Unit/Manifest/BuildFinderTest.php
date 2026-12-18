@@ -41,3 +41,12 @@ it('returns null when there is no usable build', function (): void {
     expect((new BuildFinder)->newest($this->buildsDirectory))->toBeNull()
         ->and((new BuildFinder)->newest($this->buildsDirectory.'/missing'))->toBeNull();
 });
+
+it('skips excluded builds', function (): void {
+    FixtureBuild::create($this->buildsDirectory, '2026-09-01', ['{}'], ['{}']);
+    FixtureBuild::create($this->buildsDirectory, '2026-10-01', ['{}'], ['{}']);
+    FixtureBuild::create($this->buildsDirectory, '2026-10-15', ['{}'], ['{}']);
+
+    expect((new BuildFinder)->newest($this->buildsDirectory, ['2026-10-15', '2026-10-01'])?->buildId)->toBe('2026-09-01')
+        ->and((new BuildFinder)->newest($this->buildsDirectory, ['2026-10-15', '2026-10-01', '2026-09-01']))->toBeNull();
+});
