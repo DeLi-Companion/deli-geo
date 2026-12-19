@@ -41,38 +41,38 @@ main() {
     local valhalla_directory="${work_directory}/valhalla"
     local regions_extract="${work_directory}/regions.osm.pbf"
     local regions_work_directory="${work_directory}/regions"
-    local extract_config="${work_directory}/regions-extract.json"
     local build_config="${work_directory}/valhalla-build.json"
     require_file "${source}"
 
     local -a region_names
     IFS=',' read -ra region_names <<< "${DELI_GEO_REGIONS}"
-    local -a name_and_path_pairs=()
+    local -a region_files=()
     local region_name
     for region_name in "${region_names[@]}"; do
-        name_and_path_pairs+=("${region_name}" "$(region_file "${REGIONS_DIRECTORY}" "${region_name}")")
+        region_files+=("$(region_file "${REGIONS_DIRECTORY}" "${region_name}")")
     done
 
     rm -rf "${valhalla_directory}"
     mkdir -p "${valhalla_directory}/tiles"
 
-    log_info "Cutting regions ${DELI_GEO_REGIONS} along their polygons"
     rm -rf "${regions_work_directory}"
     mkdir -p "${regions_work_directory}"
     local -a extract_files=()
-    for region_name in "${region_names[@]}"; do
-        extract_files+=("${regions_work_directory}/${region_name}.osm.pbf")
+    local extract_file
+    local region_index
+    # One run per region with the simple strategy: osmium sizes its ID sets by the ID range of the whole source and keeps
+    # them per region of a run, and complete_ways needs more of them (measurements in README.md, "Example stack"). Ways
+    # across a border between two regions are complete again after the merge.
+    for region_index in "${!region_names[@]}"; do
+        region_name="${region_names[${region_index}]}"
+        extract_file="${regions_work_directory}/${region_name}.osm.pbf"
+        log_info "Cutting region ${region_name} along its polygon"
+        osmium extract --strategy simple --polygon "${region_files[${region_index}]}" --overwrite \
+            --output "${extract_file}" "${source}"
+        extract_files+=("${extract_file}")
     done
-    jq --null-input --compact-output \
-        --arg directory "${regions_work_directory}" \
-        --args '{
-            directory: $directory,
-            extracts: [$ARGS.positional | _nwise(2) | {output: (.[0] + ".osm.pbf"), polygon: {file_name: .[1], file_type: "geojson"}}]
-        }' \
-        "${name_and_path_pairs[@]}" > "${extract_config}"
-    osmium extract --config "${extract_config}" --overwrite "${source}"
     osmium merge --overwrite --output "${regions_extract}" "${extract_files[@]}"
-    rm -rf "${regions_work_directory}" "${extract_config}"
+    rm -rf "${regions_work_directory}"
 
     valhalla_build_config \
         --mjolnir-tile-dir "${valhalla_directory}/tiles" \
