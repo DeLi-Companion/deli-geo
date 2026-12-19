@@ -131,6 +131,8 @@ docker compose up --detach --wait valhalla vroom
 
 A Berlin build needs about 4 GB of memory and a few minutes. Germany-wide builds need about 20 GB of free disk: the extract and its re-download, the filtered files, the node index and six kept builds.
 
+The tiles step cuts each region from the Germany extract in its own osmium run with the `simple` strategy. For Rheinland-Pfalz, Hessen and Baden-Württemberg, limited to 2.5 GB of memory, 1 GB of swap and two CPUs, it took 31 minutes and peaked at 2.4 GB plus 0.5 GB of swap in `valhalla_build_tiles`. Cutting one of these states with the `complete_ways` strategy alone took 3.9 GB.
+
 ## Licences
 
 The code is licensed under the [Apache License 2.0](LICENSE).
