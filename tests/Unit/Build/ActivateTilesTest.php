@@ -243,3 +243,17 @@ it('re-tests the build that already serves without rejecting it', function (): v
         ->and($status['attempts'][1]['outcome'])->toBe('unhealthy')
         ->and(readlink($sandbox['link']))->toBe($sandbox['root'].'/builds/2026-01-01/valhalla');
 });
+
+// Regression: a failed first activation on the geo server left the link on the rejected build, so the next activation
+// took the build for the serving one and changed nothing.
+it('removes the link and stops Valhalla when a first activation fails', function (): void {
+    $sandbox = makeActivationSandbox("1\n");
+    unlink($sandbox['link']);
+
+    $result = runActivation($sandbox, '2026-01-02');
+
+    expect($result['exitCode'])->toBe(3)
+        ->and(is_link($sandbox['link']))->toBeFalse()
+        ->and((string) file_get_contents($sandbox['root'].'/docker.log'))->toContain('stop valhalla')
+        ->and(readActivationStatus($sandbox)['rejected_build_ids'])->toBe(['2026-01-02']);
+});

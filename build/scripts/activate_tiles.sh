@@ -8,7 +8,8 @@
 #   0  activated
 #   1  activation failed; the previous tiles serve again and passed the smoke test
 #   2  refused or failed before the link was touched: usage, missing files, a rejected build or another activation running; nothing was changed
-#   3  activation failed after the link was touched and the previous tiles are unhealthy too, or there were none; also any unexpected error after that point
+#   3  activation failed after the link was touched and the previous tiles are unhealthy too, or there were none (then the
+#      link is removed and Valhalla stopped, as before the first activation); also any unexpected error after that point
 #
 # Every attempt is recorded in BUILDS_DIRECTORY/status.json. A build that fails the smoke test is rejected.
 # Activating the build that already serves re-tests it: success is recorded as activated, failure as unhealthy (exit 3) without a rejection.
@@ -63,6 +64,12 @@ point_link() {
     local temporary_link="${DELI_GEO_TILES_LINK}.new"
     ln -sfn "${target}" "${temporary_link}"
     mv -T "${temporary_link}" "${DELI_GEO_TILES_LINK}"
+}
+
+# A link left on a failed first build would make it look active, and the next activation would only re-test it.
+remove_failed_first_tiles() {
+    rm -f "${DELI_GEO_TILES_LINK}"
+    docker compose --file "${DELI_GEO_COMPOSE_FILE}" stop "${DELI_GEO_VALHALLA_SERVICE}" || log_error "Could not stop Valhalla"
 }
 
 recreate_valhalla() {
@@ -180,7 +187,8 @@ main() {
     record_status reject "${builds_directory}" "${build_id}" "${rejection_reason}"
 
     if [[ -z "${previous_target}" ]]; then
-        log_error "There were no previous tiles to switch back to"
+        log_error "There were no previous tiles to switch back to; removing the link and stopping Valhalla"
+        remove_failed_first_tiles
         record_status record "${builds_directory}" activation "${build_id}" unhealthy "${started_at}"
         exit 3
     fi
