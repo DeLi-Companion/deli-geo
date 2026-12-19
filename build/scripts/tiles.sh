@@ -74,12 +74,16 @@ main() {
     osmium merge --overwrite --output "${regions_extract}" "${extract_files[@]}"
     rm -rf "${regions_work_directory}"
 
+    # A regional extract lacks the country boundary, and Valhalla treats every edge outside a country polygon of its
+    # admin database as left-hand traffic. Without the admin database it keeps its default, right-hand traffic; the smoke
+    # test checks it.
     valhalla_build_config \
         --mjolnir-tile-dir "${valhalla_directory}/tiles" \
         --mjolnir-tile-extract "${valhalla_directory}/valhalla_tiles.tar" \
         --mjolnir-admin "${valhalla_directory}/admins.sqlite" \
         --mjolnir-timezone "${valhalla_directory}/timezones.sqlite" \
         --mjolnir-concurrency "${DELI_GEO_BUILD_JOBS}" \
+        --mjolnir-data-processing-use-admin-db False \
         > "${build_config}"
 
     log_info "Building administrative areas"
