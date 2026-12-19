@@ -18,6 +18,8 @@ final readonly class AddressLoader
 
     private const int BATCH_SIZE = 5_000;
 
+    private const int BATCH_BYTES = 8 * 1024 * 1024;
+
     private const string ADDRESS_COLUMNS = 'street_name, street_name_normalized, house_number, house_number_normalized, postal_code, city, geometry';
 
     private const string POSTCODE_AREA_COLUMNS = 'postal_code, geometry';
@@ -316,6 +318,7 @@ final readonly class AddressLoader
         $read = 0;
         $skipped = 0;
         $rows = [];
+        $batchBytes = 0;
 
         try {
             while (($line = gzgets($handle)) !== false) {
@@ -335,11 +338,14 @@ final readonly class AddressLoader
                     continue;
                 }
 
-                $rows[] = CopyEncoder::row($row);
+                $encodedRow = CopyEncoder::row($row);
+                $rows[] = $encodedRow;
+                $batchBytes += strlen($encodedRow);
 
-                if (count($rows) === self::BATCH_SIZE) {
+                if (count($rows) === self::BATCH_SIZE || $batchBytes >= self::BATCH_BYTES) {
                     $this->connection->copyFromArray($table, $rows, fields: $columns);
                     $rows = [];
+                    $batchBytes = 0;
                 }
             }
 
