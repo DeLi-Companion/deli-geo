@@ -210,3 +210,38 @@ it('refuses to load while another load holds the lock', function (): void {
         $other->exec('SELECT pg_advisory_unlock('.AddressLoader::LOCK_KEY.')');
     }
 });
+
+// Regression: a Germany-wide build has postcode areas of about 20 KB each. 5,000 of them in one COPY batch took about
+// 100 MB and broke the 128 MB limit of deli-app's scheduler.
+it('keeps the memory of a load bounded when the rows are large', function (): void {
+    $postcodeAreaLines = array_map(
+        static fn (int $index): string => largePostcodeAreaLine(sprintf('%05d', 20_000 + $index), 6.0 + $index * 0.01),
+        range(0, 599),
+    );
+    $manifest = ($this->build)('2026-10-27', postcodeAreaLines: $postcodeAreaLines);
+    memory_reset_peak_usage();
+    $memoryBefore = memory_get_usage();
+
+    $this->loader->load($manifest);
+
+    expect(memory_get_peak_usage() - $memoryBefore)->toBeLessThan(16 * 1024 * 1024);
+});
+
+function largePostcodeAreaLine(string $postalCode, float $west): string
+{
+    $vertexCount = 1_500;
+    $ring = [];
+
+    for ($vertex = 0; $vertex < $vertexCount; $vertex++) {
+        $angle = 2 * M_PI * $vertex / $vertexCount;
+        $ring[] = [round($west + 0.004 + 0.004 * cos($angle), 6), round(48.5 + 0.004 * sin($angle), 6)];
+    }
+
+    $ring[] = $ring[0];
+
+    return json_encode([
+        'type' => 'Feature',
+        'geometry' => ['type' => 'Polygon', 'coordinates' => [$ring]],
+        'properties' => ['postal_code' => $postalCode],
+    ], JSON_THROW_ON_ERROR);
+}
