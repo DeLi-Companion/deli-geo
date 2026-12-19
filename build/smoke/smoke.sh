@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Description: Smoke-tests Valhalla (matrix and route) and VROOM (one optimized tour) with fixed coordinates of each selected region.
+# Description: Smoke-tests Valhalla (matrix, route, right-hand traffic along the route) and VROOM (one optimized tour) with fixed coordinates of each selected region.
 #
 # Requirements:
 #   - curl, jq
@@ -65,6 +65,28 @@ check_route() {
         return 1
     fi
     log_info "Valhalla route OK"
+    check_right_hand_traffic "$(jq --raw-output '.trip.legs[0].shape' <<< "${response}")"
+}
+
+check_right_hand_traffic() {
+    local route_shape="$1"
+    local request
+    request="$(jq --null-input --arg shape "${route_shape}" '{
+        encoded_polyline: $shape,
+        shape_match: "edge_walk",
+        costing: "auto",
+        filters: {attributes: ["edge.drive_on_right"], action: "include"}
+    }')"
+    local response
+    if ! response="$(post_json "${DELI_GEO_VALHALLA_URL}/trace_attributes" "${request}")"; then
+        log_error "Valhalla trace_attributes request failed: ${response}"
+        return 1
+    fi
+    if ! jq --exit-status '(.edges | length) > 0 and all(.edges[]; .drive_on_right == true)' <<< "${response}" >/dev/null; then
+        log_error "Valhalla treats the route as left-hand traffic: $(jq --compact-output '[.edges[]?.drive_on_right] | group_by(.) | map({drive_on_right: .[0], edges: length})' <<< "${response}")"
+        return 1
+    fi
+    log_info "Valhalla right-hand traffic OK"
 }
 
 check_optimization() {
