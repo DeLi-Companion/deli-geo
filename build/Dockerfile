@@ -1,8 +1,11 @@
 # syntax=docker/dockerfile:1
 
 FROM ubuntu:24.04 AS osmium
+# renovate: datasource=github-tags depName=mapbox/protozero extractVersion=^v(?<version>.+)$
 ARG PROTOZERO_VERSION=1.8.2
+# renovate: datasource=github-tags depName=osmcode/libosmium extractVersion=^v(?<version>.+)$
 ARG LIBOSMIUM_VERSION=2.23.1
+# renovate: datasource=github-tags depName=osmcode/osmium-tool extractVersion=^v(?<version>.+)$
 ARG OSMIUM_TOOL_VERSION=1.19.1
 ARG BUILD_JOBS=2
 RUN apt-get update \
@@ -23,6 +26,7 @@ RUN curl --fail --silent --show-error --location "https://github.com/mapbox/prot
     && cmake --install build --strip
 
 FROM ubuntu:24.04 AS pmtiles
+# renovate: datasource=github-releases depName=protomaps/go-pmtiles extractVersion=^v(?<version>.+)$
 ARG PMTILES_VERSION=1.31.2
 ARG PMTILES_SHA256=3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 RUN apt-get update \
