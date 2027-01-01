@@ -1,0 +1,71 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "customManagers:dockerfileVersions"],
+  "ignorePaths": ["**/node_modules/**", "**/vendor/**", "**/tests/**"],
+  "timezone": "Europe/Berlin",
+  "schedule": ["* * * * 1"],
+  "semanticCommits": "enabled",
+  "prBodyNotes": [
+    "If this update changes a version that the DeLi-Companion specification pins, record the deviation there before merging."
+  ],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "semanticCommitType": "fix"
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* * * * 1"]
+  },
+  "packageRules": [
+    {
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "build",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "semanticCommitType": "ci"
+    },
+    {
+      "description": "One pull request a week for minor, patch and digest updates; each major update comes on its own",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "all-non-major"
+    },
+    {
+      "description": "A new Composer release waits three days, so a hijacked release is usually withdrawn before it arrives",
+      "matchDatasources": ["packagist"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "The tag is <PostgreSQL>-<PostGIS>: docker versioning would read PostGIS as a suffix and never offer a new PostGIS or PostgreSQL release",
+      "matchDepNames": ["postgis/postgis"],
+      "versioning": "regex:^(?<major>\\d+)-(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "matchDepNames": ["ghcr.io/valhalla/valhalla"],
+      "groupName": "Valhalla",
+      "prBodyNotes": [
+        "The geo server serves the routing tiles this image builds: raise its Valhalla image pin to the same version.",
+        "If the new image is based on another Ubuntu release, raise `ubuntu` in `build/Dockerfile` and the runtime libraries in its last stage with it."
+      ]
+    },
+    {
+      "description": "osmium is built here and runs in the Valhalla image, so these stages follow the Ubuntu release of the Valhalla base",
+      "matchFileNames": ["build/Dockerfile"],
+      "matchDepNames": ["ubuntu"],
+      "enabled": false
+    },
+    {
+      "matchDepNames": ["protomaps/go-pmtiles"],
+      "groupName": "pmtiles",
+      "prBodyNotes": [
+        "Before merging, set `PMTILES_SHA256` in `build/Dockerfile` to the checksum of the new `Linux_x86_64` archive: the build checks it."
+      ]
+    },
+    {
+      "matchFileNames": ["build/Dockerfile", "examples/compose.yaml"],
+      "prBodyNotes": ["Raise the versions that `README.md` names (\"Example stack\", \"Licences\") to match."]
+    }
+  ]
+}
